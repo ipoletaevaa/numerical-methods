@@ -130,14 +130,80 @@ def get_equation(number):
     return text, f, df
 
 
-def simple_iteration(f, df, x0, eps, max_iter=100):
-    q = df(x0)
-    if q == 0.0:
-        raise ValueError("производная в начальной точке равна нулю")
+def root_interval(f, x0):
+    # Отделяем корень: ищем [a, b], на концах которого f меняет знак.
+    try:
+        f0 = f(x0)
+    except (ValueError, ZeroDivisionError, OverflowError) as error:
+        raise ValueError("f(x0) не вычисляется") from error
+    if f0 == 0.0:
+        return x0, x0
+    left = x0
+    right = x0
+    step = 0.05
+    for _ in range(60):
+        moved = False
+        new_left = left - step
+        try:
+            left_value = f(new_left)
+        except (ValueError, ZeroDivisionError, OverflowError):
+            left_value = None
+        if left_value is not None:
+            if left_value == 0.0 or left_value * f0 < 0.0:
+                return new_left, x0
+            left = new_left
+            moved = True
+        new_right = right + step
+        try:
+            right_value = f(new_right)
+        except (ValueError, ZeroDivisionError, OverflowError):
+            right_value = None
+        if right_value is not None:
+            if right_value == 0.0 or right_value * f0 < 0.0:
+                return x0, new_right
+            right = new_right
+            moved = True
+        if not moved:
+            break
+        step *= 1.35
+    raise RuntimeError("не удалось отделить корень около начального приближения")
+
+
+def relaxation_tau(df, left, right):
+    # φ(x) = x - tau * f(x),  |φ'(x)| = |1 - tau * f'(x)| < 1,
+    # если tau = sign(f') / max|f'| на отрезке, где f' не меняет знак.
+    if left == right:
+        left -= 0.05
+        right += 0.05
+    slopes = []
+    pieces = 40
+    for index in range(pieces + 1):
+        x = left + (right - left) * index / pieces
+        try:
+            slopes.append(df(x))
+        except (ValueError, ZeroDivisionError, OverflowError):
+            continue
+    if not slopes:
+        raise RuntimeError("не удалось оценить производную на отрезке")
+    positive = [slope for slope in slopes if slope > 0.0]
+    negative = [slope for slope in slopes if slope < 0.0]
+    if positive and negative:
+        raise RuntimeError("производная меняет знак, отрезок для tau слишком широкий")
+    sign = 1.0 if positive else -1.0
+    max_abs = max(abs(slope) for slope in slopes)
+    min_abs = min(abs(slope) for slope in slopes)
+    if max_abs == 0.0:
+        raise RuntimeError("производная равна нулю на отрезке")
+    return sign / max_abs, max_abs, min_abs
+
+
+def simple_iteration(f, x0, eps, tau, max_iter=1000):
+    # tau — параметр релаксации: 1/max|f'| на отрезке отделения корня.
     x = x0
     rows = []
     for iteration in range(1, max_iter + 1):
-        new_x = x - f(x) / q
+        # x_{n+1} = x_n - tau * f(x_n)
+        new_x = x - tau * f(x)
         error = abs(new_x - x)
         rows.append((iteration, error, new_x))
         x = new_x
@@ -164,7 +230,9 @@ def newton(f, df, x0, eps, max_iter=50):
 
 def solve_equation(number, x0, eps):
     text, f, df = get_equation(number)
-    simple_rows = simple_iteration(f, df, x0, eps)
+    left, right = root_interval(f, x0)
+    tau, max_abs_df, min_abs_df = relaxation_tau(df, left, right)
+    simple_rows = simple_iteration(f, x0, eps, tau)
     newton_rows = newton(f, df, x0, eps)
     simple_x = simple_rows[-1][2]
     newton_x = newton_rows[-1][2]
@@ -178,7 +246,11 @@ def solve_equation(number, x0, eps):
         "text": text,
         "x0": x0,
         "eps": eps,
-        "slope": df(x0),
+        "left": left,
+        "right": right,
+        "max_abs_df": max_abs_df,
+        "min_abs_df": min_abs_df,
+        "tau": tau,
         "simple_rows": simple_rows,
         "newton_rows": newton_rows,
         "simple_x": simple_x,

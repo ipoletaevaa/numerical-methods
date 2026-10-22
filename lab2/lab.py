@@ -36,9 +36,18 @@ def print_scalar(number, x0, eps):
     print(f"ε = {format_number(result['eps'])}")
     print(f"Начальное приближение x0 = {format_number(result['x0'])}")
     print("Его берут по графику и записывают во входной файл.")
-    print(f"f'(x0) = {format_number(result['slope'])}")
+    print(
+        "Отрезок отделения корня: "
+        f"[{format_number(result['left'])}, {format_number(result['right'])}]"
+    )
+    print(f"max |f'| на отрезке = {format_number(result['max_abs_df'])}")
+    print(f"tau = sign(f') / max|f'| = {format_number(result['tau'])}")
+    print(
+        "На этом отрезке |φ'(x)| ≤ q < 1, "
+        f"q = {format_number(1.0 - result['min_abs_df'] / result['max_abs_df'])}."
+    )
     print()
-    print("Простая итерация: x = x - f(x) / f'(x0)")
+    print("Простая итерация: φ(x) = x - tau * f(x),  x = φ(x)")
     print_scalar_table(result["simple_rows"])
     print(f"Корень: {format_number(result['simple_x'])}")
     print(f"Проверка f(x) = {format_number(result['simple_f'])}")
